@@ -1,5 +1,6 @@
 // shafqaat — Supabase data-fetching utilities for campaigns
 import { createClient } from "@/utils/supabase/client";
+import { getOwnedCampaignReviews } from "@/lib/owner/campaignActions";
 
 // Helper function to normalize campaign data from various possible field names
 function normalizeCampaign(raw: any) {
@@ -356,26 +357,12 @@ export async function getMyCampaigns() {
 
     const normalized = (data ?? []).map(normalizeCampaign);
 
-    const { data: reviews, error: reviewsError } = await supabase
-      .from("campaign_reviews")
-      .select(
-        "campaign_id, action, rejection_reason, internal_notes, created_at",
-      )
-      .in(
-        "campaign_id",
-        normalized.map((campaign) => campaign.id),
-      )
-      .order("created_at", { ascending: false });
-
-    if (reviewsError) {
-      console.error(
-        "[getMyCampaigns] Review lookup error:",
-        reviewsError.message,
-      );
-    }
+    const reviews = await getOwnedCampaignReviews(
+      normalized.map((campaign) => campaign.id),
+    );
 
     const latestReviews = new Map();
-    for (const review of reviews ?? []) {
+    for (const review of reviews) {
       if (!latestReviews.has(String(review.campaign_id))) {
         latestReviews.set(String(review.campaign_id), review);
       }

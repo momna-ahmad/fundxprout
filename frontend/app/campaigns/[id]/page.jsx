@@ -2,7 +2,7 @@
 "use client";
 // shafqaat — Campaign detail page for investor view
 // Route: /campaigns/[id]  — id is the Supabase campaign UUID
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -10,7 +10,7 @@ import { getCampaignById } from "@/utils/supabase/getCampaigns";
 import { createClient } from "@/utils/supabase/client";
 import {
     Loader2, ExternalLink, FileText, Calendar, Target,
-    ArrowLeft, Clock, X, AlertCircle, CheckCircle2, Wallet, Network, ChevronDown
+    ArrowLeft, Clock, X, AlertCircle, CheckCircle2, Wallet, Network
 } from "lucide-react";
 import { ethers } from "ethers";
 import BusinessCampaignABI from "@/abis/BusinessCampaign.json";
@@ -21,85 +21,16 @@ import {
     getInvestmentsByCampaign,
 } from "@/utils/investmentUtils";
 import RiskAssessmentPanel from "@/components/RiskAssessmentPanel";
-import CampaignReview from "@/components/admin/campaign-review";
+import CampaignReviewActions from "@/components/admin/campaign-review-actions";
 import { logTransaction } from "@/utils/investmentUtils";
-import Navbar from "@/components/navbar";
 
-function calcDaysLeft(deadlineTimestamp) {
-  if (!deadlineTimestamp) return 0;
-
-  const deadline = new Date(deadlineTimestamp);
-  const now = new Date();
-
-  // If already expired
-  if (deadline <= now) return 0;
-
-  // Calculate remaining days (ceil rounds up partial days)
-  const diffTime = deadline.getTime() - now.getTime();
-  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-
-  return Math.max(0, diffDays);
-}
-
-/* ------------------------------------------------------------------ */
-/*  UI helper: long text that collapses to a few lines with a toggle   */
-/* ------------------------------------------------------------------ */
-function ExpandableText({ text, lines = 6 }) {
-    const ref = useRef(null);
-    const [expanded, setExpanded] = useState(false);
-    const [overflows, setOverflows] = useState(false);
-
-    useEffect(() => {
-        const el = ref.current;
-        if (!el) return;
-        const check = () => {
-            if (!expanded) setOverflows(el.scrollHeight > el.clientHeight + 1);
-        };
-        check();
-        window.addEventListener("resize", check);
-        return () => window.removeEventListener("resize", check);
-    }, [text, expanded]);
-
-    const collapsedStyle = {
-        display: "-webkit-box",
-        WebkitLineClamp: lines,
-        WebkitBoxOrient: "vertical",
-        overflow: "hidden",
-    };
-
-    return (
-        <div>
-            <div className="relative">
-                <p
-                    ref={ref}
-                    style={expanded ? undefined : collapsedStyle}
-                    className="whitespace-pre-line text-[15px] leading-7 text-gray-300"
-                >
-                    {text}
-                </p>
-                {!expanded && overflows && (
-                    <div
-                        aria-hidden
-                        className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#1a2030] to-transparent"
-                    />
-                )}
-            </div>
-
-            {overflows && (
-                <button
-                    type="button"
-                    onClick={() => setExpanded((v) => !v)}
-                    aria-expanded={expanded}
-                    className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-[#6f42c1]/30 bg-[#6f42c1]/10 px-4 py-1.5 text-xs font-semibold text-[#a78bfa] transition hover:bg-[#6f42c1]/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a78bfa]"
-                >
-                    {expanded ? "Read less" : "Read more"}
-                    <ChevronDown
-                        className={`h-3.5 w-3.5 transition-transform duration-200 ${expanded ? "rotate-180" : ""}`}
-                    />
-                </button>
-            )}
-        </div>
+// shafqaat — Helper: calculate days left from created_at + duration
+function calcDaysLeft(createdAt, durationDays) {
+    const deadline = new Date(
+        new Date(createdAt).getTime() + durationDays * 24 * 60 * 60 * 1000
     );
+    const diff = Math.ceil((deadline - new Date()) / (1000 * 60 * 60 * 24));
+    return diff > 0 ? diff : 0;
 }
 
 export default function CampaignDetailPage() {
@@ -244,7 +175,7 @@ export default function CampaignDetailPage() {
         });
 
         // Campaign active check
-        const daysLeft = calcDaysLeft(campaign.deadline);
+        const daysLeft = calcDaysLeft(campaign.created_at, campaign.duration ?? 30);
         checks.push({
             label: "Campaign is still active",
             passed: daysLeft > 0
@@ -421,7 +352,7 @@ export default function CampaignDetailPage() {
         );
     }
 
-    const daysLeft = calcDaysLeft(campaign.deadline);
+    const daysLeft = calcDaysLeft(campaign.created_at, campaign.duration ?? 30);
     const goal = parseFloat(campaign.funding_goal ?? 0).toFixed(4);
     const pledgedAmount = parseFloat(campaign.amount_pledged ?? raisedAmount ?? 0);
     const totalInvestors = Number(campaign.investor_count ?? investorCount ?? 0);
@@ -436,9 +367,8 @@ export default function CampaignDetailPage() {
     ].filter((d) => d.url); // shafqaat — only show docs that were uploaded
 
     return (
-        <div className="min-h-screen bg-[#181A2A]">
-            <Navbar />
-            <div className="w-full px-4 py-6 sm:px-6 lg:px-10 xl:px-14">
+        <div className="min-h-screen bg-[#181A2A] py-8 pt-24">
+            <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
 
                 {/* shafqaat — Back button */}
                 <Link
@@ -449,43 +379,35 @@ export default function CampaignDetailPage() {
                     All Campaigns
                 </Link>
 
-                <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(360px,1fr)] lg:gap-8">
+                {/* shafqaat — Campaign cover image */}
+                {campaign.image_url && (
+                    <div className="relative w-full aspect-video rounded-2xl overflow-hidden mb-8">
+                        <Image
+                            src={campaign.image_url}
+                            alt={campaign.title}
+                            fill
+                            className="object-cover"
+                            unoptimized
+                        />
+                    </div>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
 
                     {/* shafqaat — Left column: title + description */}
-                    <div className="min-w-0 space-y-6">
-                        <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/5 bg-[#1a2030]">
-                            {campaign.image_url ? (
-                                <Image
-                                    src={campaign.image_url}
-                                    alt={campaign.title}
-                                    fill
-                                    className="object-cover"
-                                    unoptimized
-                                />
-                            ) : (
-                                <div className="flex h-full items-center justify-center px-6 text-center text-sm text-gray-500">
-                                    Campaign image unavailable
-                                </div>
-                            )}
-                        </div>
+                    <div className="lg:col-span-2 space-y-6">
 
-                        <section className="rounded-2xl border border-white/5 bg-[#1a2030] p-5 sm:p-7">
+                        <div>
                             <span className="text-xs font-semibold text-[#a78bfa] uppercase tracking-widest">
                                 {campaign.category}
                             </span>
                             <h1 className="text-3xl font-black text-white mt-1 mb-3">
                                 {campaign.title}
                             </h1>
-                            {/* Story / pitch — collapsed by default */}
-                            {campaign.description && (
-                                <div className="mt-6 border-t border-white/10 pt-5">
-                                    <h2 className="mb-4 text-lg font-bold tracking-tight text-white">
-                                        Campaign pitch
-                                    </h2>
-                                    <ExpandableText text={campaign.description} lines={6} />
-                                </div>
-                            )}
-                        </section>
+                            <p className="text-gray-400 text-sm leading-relaxed">
+                                {campaign.description}
+                            </p>
+                        </div>
 
                         {/* shafqaat — IPFS Documents section for investor due diligence */}
                         {documents.length > 0 && (
@@ -521,8 +443,19 @@ export default function CampaignDetailPage() {
                         )}
 
                         {campaign.status?.toLowerCase() === "in_review" && (
-                            <CampaignReview campaign={campaign} />
+                            <div className="bg-[#1a2030] rounded-2xl border border-white/5 p-6">
+                                <h2 className="text-base font-bold text-white mb-4">
+                                    Valuation Review
+                                </h2>
+                                <CampaignReviewActions
+                                    campaignId={String(campaign.id)}
+                                    valuation={campaign.valuation}
+                                />
+                            </div>
                         )}
+
+                        {/* AI Risk Assessment Panel */}
+                        <RiskAssessmentPanel campaign={campaign} />
 
                         {/* shafqaat — Blockchain transaction verification link */}
                         {campaign.transaction_hash && (
@@ -545,8 +478,7 @@ export default function CampaignDetailPage() {
                     </div>
 
                     {/* shafqaat — Right column: invest box */}
-                    <div className="min-w-0 space-y-6">
-                        <RiskAssessmentPanel campaign={campaign} />
+                    <div className="space-y-4">
                         <div className="bg-[#1a2030] rounded-2xl border border-white/5 p-6 sticky top-24">
 
                             <div className="space-y-4 mb-6">
@@ -559,17 +491,13 @@ export default function CampaignDetailPage() {
                                 </div>
 
                                 {/* shafqaat — Days remaining */}
-                                <div
-                                    className={`flex items-center gap-1.5 text-xs ${
-                                    daysLeft > 0 ? "text-gray-400" : "text-amber-500/80 font-medium"
-                                    }`}
-                                >
-                                    <Clock className="h-3 w-3" />
-                                    <span>
-                                    {daysLeft > 0
-                                        ? `${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`
-                                        : "Ended"}
-                                    </span>
+                                <div>
+                                    <p className="text-xs text-gray-400 mb-1 flex items-center gap-1">
+                                        <Clock className="h-3 w-3" /> Time Remaining
+                                    </p>
+                                    <p className="text-lg font-bold text-white">
+                                        {daysLeft > 0 ? `${daysLeft} days` : "Campaign Ended"}
+                                    </p>
                                 </div>
 
                                 {/* shafqaat — Price per token */}
@@ -605,7 +533,7 @@ export default function CampaignDetailPage() {
                                         setInvestModal(true);
                                     }
                                 }}
-                                disabled={daysLeft <= 0}
+                                disabled={daysLeft === 0}
                                 className="w-full bg-[#6f42c1] hover:bg-[#5a3599] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3 px-4 rounded-full transition text-sm"
                             >
                                 {daysLeft > 0 ? (walletAddress ? "Invest Now" : "Connect Wallet") : "Campaign Ended"}

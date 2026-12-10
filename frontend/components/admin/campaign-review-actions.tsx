@@ -25,6 +25,7 @@ export default function CampaignReviewActions({
     decision: "approve" | "adjust" | "reject",
     rejectionReason = "",
     internalNotes = "",
+    allowResubmission = false,
   ) => {
     if (decision === "adjust" && (!adjustedValuation.trim() || Number(adjustedValuation) <= 0)) {
       setError("Enter a valuation greater than zero before adjusting the cap.");
@@ -40,15 +41,16 @@ export default function CampaignReviewActions({
         adjustedValuation,
         rejectionReason,
         internalNotes,
+        allowResubmission,
       );
 
       if (result.error) {
         setError(result.error);
         return;
       }
+
       setIsRejectModalOpen(false);
-      router.push("/admin-dashboard/audit-log")
-      
+      router.push("/admin-dashboard/audit-log");
     } catch (err) {
       console.error("Failed to update campaign review:", err);
       setError("Unable to apply the campaign review decision.");
@@ -125,8 +127,8 @@ export default function CampaignReviewActions({
         open={isRejectModalOpen}
         pending={pendingDecision === "reject"}
         onClose={() => setIsRejectModalOpen(false)}
-        onSubmit={(rejectionReason, internalNotes) =>
-          handleDecision("reject", rejectionReason, internalNotes)
+        onSubmit={(rejectionReason, internalNotes, allowResubmission) =>
+          handleDecision("reject", rejectionReason, internalNotes, allowResubmission)
         }
       />
     </div>

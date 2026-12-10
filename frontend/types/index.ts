@@ -41,6 +41,16 @@ export interface Campaign {
   status: 'Active' | 'Completed' | 'Pending';
   startDate: string;
   endDate?: string;
+  campaign_review?: CampaignReview | null;
+}
+
+export interface CampaignReview {
+  campaign_id: string | number;
+  action: string;
+  rejection_reason?: string | null;
+  internal_notes?: string | null;
+  allow_resubmission?: boolean | null;
+  created_at?: string | null;
 }
 
 export interface Transaction {

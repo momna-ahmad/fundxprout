@@ -252,7 +252,8 @@ function CampaignCard({ campaign, compact = false }) {
               <form
                 action={async () => {
                   "use server";
-                  await adminRejectCampaign(campaign.id, "Admin review rejected");
+                  const result = await adminRejectCampaign(campaign.id, "Admin review rejected", false);
+                  if (result?.error) throw new Error(result.error);
                 }}
               >
                 <button
@@ -261,6 +262,22 @@ function CampaignCard({ campaign, compact = false }) {
                 >
                   <XCircle className="h-3.5 w-3.5" />
                   Reject
+                </button>
+              </form>
+
+              <form
+                action={async () => {
+                  "use server";
+                  const result = await adminRejectCampaign(campaign.id, "Admin review rejected", true);
+                  if (result?.error) throw new Error(result.error);
+                }}
+              >
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/20 rounded-xl text-xs font-semibold transition flex items-center gap-1.5"
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                  Reject &amp; Allow Resubmission
                 </button>
               </form>
             </>

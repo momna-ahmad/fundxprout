@@ -1,7 +1,43 @@
 'use server';
 
 import { createClient } from "@/utils/supabase/server";
+import { supabaseAdmin } from "@/utils/supabase/admin";
 import { convertUsdToEth } from "@/lib/common";
+
+export async function getOwnedCampaignReviews(campaignIds: Array<string | number>) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || campaignIds.length === 0) return [];
+
+  const { data: ownedCampaigns, error: campaignsError } = await supabase
+    .from("campaigns")
+    .select("id")
+    .eq("owner", user.id)
+    .in("id", campaignIds);
+
+  if (campaignsError) {
+    console.error("[getOwnedCampaignReviews] Campaign lookup error:", campaignsError.message);
+    return [];
+  }
+
+  const ownedIds = (ownedCampaigns ?? []).map((campaign) => campaign.id);
+  if (ownedIds.length === 0) return [];
+
+  const { data: reviews, error } = await supabaseAdmin
+    .from("campaign_reviews")
+    .select("campaign_id, action, rejection_reason, internal_notes, allow_resubmission, created_at")
+    .in("campaign_id", ownedIds)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    console.error("[getOwnedCampaignReviews] Review lookup error:", error.message);
+    return [];
+  }
+  return reviews ?? [];
+}
 
 export async function updateApprovedCampaign(campaignData: {
   campaignId: string | number;

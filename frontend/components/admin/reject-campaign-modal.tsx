@@ -7,7 +7,7 @@ type RejectCampaignModalProps = {
   open: boolean;
   pending: boolean;
   onClose: () => void;
-  onSubmit: (rejectionReason: string, internalNotes: string) => void;
+  onSubmit: (rejectionReason: string, internalNotes: string, allowResubmission: boolean) => void;
 };
 
 export default function RejectCampaignModal({
@@ -18,12 +18,13 @@ export default function RejectCampaignModal({
 }: RejectCampaignModalProps) {
   const [rejectionReason, setRejectionReason] = useState("");
   const [internalNotes, setInternalNotes] = useState("");
+  const [allowResubmission, setAllowResubmission] = useState(false);
 
   if (!open) return null;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    onSubmit(rejectionReason.trim(), internalNotes.trim());
+    onSubmit(rejectionReason.trim(), internalNotes.trim(), allowResubmission);
   };
 
   return (
@@ -79,6 +80,18 @@ export default function RejectCampaignModal({
               rows={3}
               className="mt-2 block w-full resize-y rounded-lg border border-white/10 bg-[#0d1117] px-3 py-2 text-sm font-normal text-white placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-[#6f42c1]"
             />
+          </label>
+
+          <label className="flex items-start gap-2 text-xs text-gray-300">
+            <input
+              type="checkbox"
+              checked={allowResubmission}
+              onChange={(event) => setAllowResubmission(event.target.checked)}
+              className="mt-0.5 accent-[#a78bfa]"
+            />
+            <span>
+              Allow the campaign owner to edit and resubmit this campaign.
+            </span>
           </label>
 
           <div className="flex justify-end gap-2 pt-2">

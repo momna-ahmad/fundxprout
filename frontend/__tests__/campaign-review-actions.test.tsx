@@ -31,6 +31,7 @@ describe("CampaignReviewActions", () => {
         "950000",
         "",
         "",
+        false,
       );
       expect(push).toHaveBeenCalledWith("/admin-dashboard/audit-log");
     });
@@ -51,6 +52,7 @@ describe("CampaignReviewActions", () => {
         "875000",
         "",
         "",
+        false,
       );
       expect(push).toHaveBeenCalledWith("/admin-dashboard/audit-log");
     });
@@ -72,8 +74,31 @@ describe("CampaignReviewActions", () => {
         "950000",
         "Financial records could not be verified.",
         "",
+        false,
       );
       expect(push).toHaveBeenCalledWith("/admin-dashboard/audit-log");
+    });
+  });
+
+  test("records when an admin allows resubmission after rejection", async () => {
+    render(<CampaignReviewActions campaignId="campaign-1" valuation={950000} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /reject campaign/i }));
+    fireEvent.change(screen.getByRole("textbox", { name: /rejection reason/i }), {
+      target: { value: "Please provide updated financial records." },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: /allow the campaign owner/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Reject campaign$/ }));
+
+    await waitFor(() => {
+      expect(adminReviewCampaign).toHaveBeenCalledWith(
+        "campaign-1",
+        "reject",
+        "950000",
+        "Please provide updated financial records.",
+        "",
+        true,
+      );
     });
   });
 });

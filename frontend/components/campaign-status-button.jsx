@@ -4,7 +4,14 @@ import { useState } from "react";
 import { Loader2, Send, Target } from "lucide-react";
 import { submitCampaignForReview } from "@/lib/action";
 
-export default function CampaignStatusButton({ status, campaignId, isComplete, isPending }) {
+export default function CampaignStatusButton({
+  status,
+  campaignId,
+  isComplete,
+  isPending,
+  allowResubmission = false,
+  onResubmit,
+}) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const normalizedStatus = status?.toLowerCase();
 
@@ -45,6 +52,30 @@ export default function CampaignStatusButton({ status, campaignId, isComplete, i
       >
         <Target className="h-4 w-4" />
         {isPending ? "Launching…" : "Launch Campaign"}
+      </button>
+    );
+  }
+
+  if (normalizedStatus === "rejected" && allowResubmission) {
+    const handleResubmit = async () => {
+      if (!isComplete || !onResubmit) return;
+      setIsSubmitting(true);
+      try {
+        await onResubmit();
+      } finally {
+        setIsSubmitting(false);
+      }
+    };
+
+    return (
+      <button
+        type="button"
+        onClick={handleResubmit}
+        disabled={isSubmitting || !isComplete}
+        className="flex-1 bg-[#037dd6] hover:bg-[#026bb5] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3 px-6 rounded-full transition flex items-center justify-center gap-2 text-sm"
+      >
+        {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+        {isSubmitting ? "Resubmitting…" : "Save Changes & Resubmit"}
       </button>
     );
   }

@@ -48,6 +48,14 @@ export default function CampaignReviewInfo({ review }) {
                 {review.rejection_reason || "No rejection reason recorded."}
               </p>
             </div>
+            {review.action === "rejected" && (
+              <div>
+                <p className="font-semibold text-gray-400">Resubmission</p>
+                <p className="mt-1 text-gray-200">
+                  {review.allow_resubmission ? "Allowed" : "Not allowed"}
+                </p>
+              </div>
+            )}
             {review.internal_notes && (
               <div>
                 <p className="font-semibold text-gray-400">Internal notes</p>
