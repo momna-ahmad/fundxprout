@@ -5,8 +5,9 @@ import { useActionState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { handleLaunchSubmit } from "@/lib/owner/launchCampaign";
 import { saveDraftCampaign, submitCampaignForReview } from "@/lib/action";
+import dynamic from "next/dynamic";
 import CampaignStatusButton from "@/components/campaign-status-button";
-import CampaignDocUpload from "@/components/campaign-doc-upload";
+const CampaignDocUpload = dynamic(() => import("@/components/campaign-doc-upload"), { ssr: false });
 import { getMyProfile } from "@/utils/supabase/getProfile";
 import { getCampaignById } from "@/utils/supabase/getCampaigns";
 import {

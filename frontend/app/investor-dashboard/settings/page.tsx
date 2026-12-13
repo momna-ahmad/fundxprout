@@ -51,11 +51,11 @@ const DEFAULT_NOTIF = {
 // ── Sub-components ────────────────────────────────────────────────────
 function Badge({ children, variant = 'gray' }: { children: React.ReactNode; variant?: string }) {
   const cls: Record<string, string> = {
-    green:  'bg-green-500/10 text-green-400 border-green-500/20',
-    red:    'bg-destructive/10 text-destructive border-destructive/20',
-    amber:  'bg-yellow-500/10 text-yellow-400 border-yellow-500/20',
+    green: 'bg-green-500/10 text-green-400 border-green-500/20',
+    red: 'bg-destructive/10 text-destructive border-destructive/20',
+    amber: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20',
     purple: 'bg-[#6f42c1]/10 text-[#a78bfa] border-[#6f42c1]/25',
-    gray:   'bg-muted text-muted-foreground border-border',
+    gray: 'bg-muted text-muted-foreground border-border',
   };
   return (
     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${cls[variant] ?? cls.gray}`}>
@@ -98,16 +98,16 @@ function EditableField({
   icon?: React.ElementType; onSave: (v: string) => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft]     = useState(value);
-  const [saving, setSaving]   = useState(false);
-  const [saved, setSaved]     = useState(false);
+  const [draft, setDraft] = useState(value);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
 
   // keep draft in sync if parent value changes
   useEffect(() => { if (!editing) setDraft(value); }, [value, editing]);
 
   const startEdit = () => { setDraft(value); setEditing(true); setTimeout(() => ref.current?.focus(), 50); };
-  const cancel    = () => { setDraft(value); setEditing(false); };
+  const cancel = () => { setDraft(value); setEditing(false); };
 
   const save = async () => {
     if (draft === value) { setEditing(false); return; }
@@ -181,24 +181,24 @@ function EditableField({
 export default function SettingsPage() {
   const { walletAddress, network, isConnecting, isWalletVerified, connectWallet, signVerificationMessage } = useWallet();
 
-  const [profile, setProfile]       = useState<Profile | null>(null);
-  const [authEmail, setAuthEmail]   = useState<string>('');
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [authEmail, setAuthEmail] = useState<string>('');
   const [authUserId, setAuthUserId] = useState<string>('');
-  const [loading, setLoading]       = useState(true);
+  const [loading, setLoading] = useState(true);
   const [notifications, setNotifications] = useState(DEFAULT_NOTIF);
-  const [twoFA, setTwoFA]           = useState(true);
-  const [pwModal, setPwModal]       = useState(false);
-  const [copyDone, setCopyDone]     = useState(false);
+  const [twoFA, setTwoFA] = useState(true);
+  const [pwModal, setPwModal] = useState(false);
+  const [copyDone, setCopyDone] = useState(false);
   const [globalSaving, setGlobalSaving] = useState(false);
-  const [globalSaved,  setGlobalSaved]  = useState(false);
+  const [globalSaved, setGlobalSaved] = useState(false);
   const [walletActionLoading, setWalletActionLoading] = useState(false);
   const [walletActionMessage, setWalletActionMessage] = useState<string | null>(null);
 
   // Password change state
   const [pwFields, setPwFields] = useState({ current: '', next: '', confirm: '' });
-  const [pwError, setPwError]   = useState('');
+  const [pwError, setPwError] = useState('');
   const [pwSaving, setPwSaving] = useState(false);
-  const [pwDone, setPwDone]     = useState(false);
+  const [pwDone, setPwDone] = useState(false);
 
   // Load profile + auth user on mount
   useEffect(() => {
@@ -286,16 +286,16 @@ export default function SettingsPage() {
   };
 
   // ── Derived values ───────────────────────────────────────────────────
-  const fullName   = profile?.full_name   ?? '';
-  const initials   = fullName
+  const fullName = profile?.full_name ?? '';
+  const initials = fullName
     ? fullName.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
     : authEmail.slice(0, 2).toUpperCase();
 
-  const tier       = deriveTier(profile);
-  const kycStatus  = deriveKycStatus(profile);
+  const tier = deriveTier(profile);
+  const kycStatus = deriveKycStatus(profile);
   const completion = calcProfileCompletion(profile);
-  const tierBadge  = tier === 'Accredited' ? 'amber' : 'gray';
-  const joinDate   = profile?.created_at
+  const tierBadge = tier === 'Accredited' ? 'amber' : 'gray';
+  const joinDate = profile?.created_at
     ? new Date(profile.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
     : '—';
 
@@ -311,7 +311,7 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-5 max-w-[860px]">
+    <div className="flex flex-col gap-5 w-full">
 
       {/* ── Profile Information ── */}
       <SectionCard icon={User} title="Profile Information">
@@ -344,8 +344,8 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* Editable fields */}
-        <div className="divide-y divide-border">
+        {/* Editable fields — 2-column grid on desktop so the form isn't overly tall */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2">
           <EditableField
             label="Full Name" placeholder="Enter your full name"
             value={profile?.full_name ?? ''} icon={User}
@@ -355,11 +355,6 @@ export default function SettingsPage() {
             label="Display Name" placeholder="How you appear to others"
             value={profile?.display_name ?? ''}
             onSave={(v) => saveField('display_name', v)}
-          />
-          <EditableField
-            label="Bio" placeholder="Tell other investors about yourself"
-            value={profile?.bio ?? ''} multiline icon={FileText}
-            onSave={(v) => saveField('bio', v)}
           />
           <EditableField
             label="Phone" placeholder="+1 555 000 0000"
@@ -376,14 +371,21 @@ export default function SettingsPage() {
             value={profile?.website_url ?? ''} icon={Globe}
             onSave={(v) => saveField('website_url', v)}
           />
+          <div className="md:col-span-2">
+            <EditableField
+              label="Bio" placeholder="Tell other investors about yourself"
+              value={profile?.bio ?? ''} multiline icon={FileText}
+              onSave={(v) => saveField('bio', v)}
+            />
+          </div>
         </div>
 
         {/* Static info cards */}
         <div className="grid grid-cols-3 gap-3 mt-5">
           {[
-            { label: 'Member Since', value: joinDate,   mono: false },
-            { label: 'Investor ID',  value: authUserId ? authUserId.slice(0, 12) + '…' : '—', mono: true },
-            { label: 'KYC Status',   value: kycStatus,  kyc: true   },
+            { label: 'Member Since', value: joinDate, mono: false },
+            { label: 'Investor ID', value: authUserId ? authUserId.slice(0, 12) + '…' : '—', mono: true },
+            { label: 'KYC Status', value: kycStatus, kyc: true },
           ].map((s) => (
             <div key={s.label} className="px-4 py-3.5 bg-black/25 border border-border rounded-xl">
               <div className="text-[10px] text-muted-foreground uppercase tracking-[0.05em] mb-1.5">{s.label}</div>
@@ -466,11 +468,11 @@ export default function SettingsPage() {
       <SectionCard icon={Bell} title="Notification Preferences">
         <div className="flex flex-col gap-0">
           {([
-            { key: 'dividends',   label: 'Dividend Payments',   desc: 'When dividends are credited to your account'      },
-            { key: 'campaigns',   label: 'Campaign Updates',    desc: 'Status changes and milestones for your campaigns'  },
-            { key: 'priceAlerts', label: 'Token Price Alerts',  desc: 'When a token price moves more than 10%'             },
-            { key: 'security',    label: 'Security Alerts',     desc: 'Login attempts and wallet activity'                },
-            { key: 'newsletter',  label: 'Platform Newsletter', desc: 'Weekly digest and new investment opportunities'     },
+            { key: 'dividends', label: 'Dividend Payments', desc: 'When dividends are credited to your account' },
+            { key: 'campaigns', label: 'Campaign Updates', desc: 'Status changes and milestones for your campaigns' },
+            { key: 'priceAlerts', label: 'Token Price Alerts', desc: 'When a token price moves more than 10%' },
+            { key: 'security', label: 'Security Alerts', desc: 'Login attempts and wallet activity' },
+            { key: 'newsletter', label: 'Platform Newsletter', desc: 'Weekly digest and new investment opportunities' },
           ] as const).map((item) => (
             <div key={item.key} className="flex items-center gap-3.5 py-3.5 border-b border-border last:border-0">
               <div className="flex-1">

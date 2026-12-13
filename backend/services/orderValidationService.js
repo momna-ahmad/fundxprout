@@ -90,12 +90,13 @@ async function validateInvestor(investorId) {
 
   // Rule 3: if trading as a business entity, require KYB too
   if (profile.role === 'business') {
-    const { data: business } = await supabaseAdmin
+    // SECURITY: use .select() + list so owners with several business rows are handled;
+    // ANY unverified/revoked state blocks trading (live DB read on every request).
+    const { data: businesses } = await supabaseAdmin
       .from('businesses')
       .select('kyb_verified')
-      .eq('owner_id', investorId)
-      .single();
-    if (!business || !business.kyb_verified) {
+      .eq('owner_id', investorId);
+    if (!businesses?.some((b) => b.kyb_verified === true)) {
       throw new ValidationError('KYB_NOT_VERIFIED', 'Business KYB verification required');
     }
   }

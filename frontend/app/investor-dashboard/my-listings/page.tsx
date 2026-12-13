@@ -12,7 +12,7 @@ import { toast } from 'sonner';
 import {
   Loader2, ChevronDown, ChevronUp, CheckCircle2, Trophy,
   Clock, AlertCircle, RotateCcw, ShieldCheck, ArrowUpDown, Filter, Trash2,
-  Handshake, Sparkles, XCircle,
+  Handshake, Sparkles, XCircle, LayoutGrid, Table2,
 } from 'lucide-react';
 import CounterOfferModal from '@/components/bidding/CounterOfferModal';
 import SellerProceedsCard from '@/components/Investor/SellerProceedsCard';
@@ -172,8 +172,8 @@ function ListingRow({ listing, userId, onRefresh }: { listing: Listing; userId: 
                 listing.status === 'open'
                   ? { color: 'var(--chart-3)', background: 'color-mix(in srgb, var(--chart-3) 12%, transparent)' }
                   : listing.status === 'filled'
-                  ? { color: 'var(--muted-foreground)', background: 'color-mix(in srgb, var(--muted-foreground) 10%, transparent)' }
-                  : { color: 'var(--destructive)', background: 'color-mix(in srgb, var(--destructive) 10%, transparent)' }
+                    ? { color: 'var(--muted-foreground)', background: 'color-mix(in srgb, var(--muted-foreground) 10%, transparent)' }
+                    : { color: 'var(--destructive)', background: 'color-mix(in srgb, var(--destructive) 10%, transparent)' }
               }
             >
               {listing.status.toUpperCase()}
@@ -285,7 +285,9 @@ function ListingRow({ listing, userId, onRefresh }: { listing: Listing; userId: 
               </div>
 
               {filteredAndSortedBids.map((bid, idx) => {
-                const isAccepted = ['accepted', 'confirmed', 'completed'].includes(bid.status);
+                const isCompleted = bid.status === 'completed';
+                const isAutoAccepted = bid.status === 'auto_accepted';
+                const isAccepted = ['accepted', 'confirmed'].includes(bid.status);
                 const isCounterAccepted = bid.status === 'counter_accepted';
                 const isAccepting = accepting === bid.id;
                 const isRejecting = rejecting === bid.id;
@@ -314,10 +316,10 @@ function ListingRow({ listing, userId, onRefresh }: { listing: Listing; userId: 
                           {bid.status === 'pending'
                             ? `Expires in ${timeLeft(bid.bid_expires_at) || 'soon'}`
                             : bid.status === 'accepted'
-                            ? `Buyer has ${timeLeft(bid.accept_deadline) || '—'} to confirm`
-                            : bid.status === 'confirmed'
-                            ? 'Buyer is completing the on-chain tx…'
-                            : bid.status}
+                              ? `Buyer has ${timeLeft(bid.accept_deadline) || '—'} to confirm`
+                              : bid.status === 'confirmed'
+                                ? 'Buyer is completing the on-chain tx…'
+                                : bid.status}
                         </span>
                         <span>·</span>
                         {/* Standardized Lucide Icon for KYC Verification */}
@@ -343,7 +345,15 @@ function ListingRow({ listing, userId, onRefresh }: { listing: Listing; userId: 
 
                     {/* Action */}
                     <div>
-                      {isAccepted ? (
+                      {isCompleted ? (
+                        <span className="flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                          <CheckCircle2 size={11} /> Completed
+                        </span>
+                      ) : isAutoAccepted ? (
+                        <span className="flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                          Auction Won · Awaiting Payment
+                        </span>
+                      ) : isAccepted ? (
                         <span className="flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] font-bold"
                           style={{ color: 'var(--chart-3)', background: 'color-mix(in srgb, var(--chart-3) 12%, transparent)' }}>
                           <CheckCircle2 size={11} /> Accepted
@@ -438,6 +448,7 @@ export default function MyListingsPage() {
   const [listings, setListings] = useState<Listing[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('table');
   const [userId, setUserId] = useState<string | null>(null);
 
   const loadListings = useCallback(async () => {
@@ -487,18 +498,33 @@ export default function MyListingsPage() {
       {/* Header */}
       <div className="space-y-3">
         <div className="text-xs uppercase tracking-[0.18em] text-muted-foreground font-semibold">Secondary Marketplace</div>
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3">
           <h1 className="text-3xl font-bold text-foreground">My Listings &amp; Bids</h1>
-          <button
-            onClick={loadListings}
-            className="flex items-center gap-1.5 rounded-2xl border border-border px-3 py-2 text-sm text-muted-foreground transition hover:border-ring hover:text-foreground"
-          >
-            <RotateCcw size={13} /> Refresh
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-xl border border-border bg-card p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${viewMode === 'cards' ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+              >
+                <LayoutGrid size={13} /> Cards
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${viewMode === 'table' ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+              >
+                <Table2 size={13} /> Table
+              </button>
+            </div>
+            <button
+              onClick={loadListings}
+              className="flex items-center gap-1.5 rounded-2xl border border-border px-3 py-2 text-sm text-muted-foreground transition hover:border-ring hover:text-foreground"
+            >
+              <RotateCcw size={13} /> Refresh
+            </button>
+          </div>
         </div>
-        <p className="text-sm text-muted-foreground max-w-xl">
-          Review bids placed on your sell listings. Click on a listing to expand and see all bids — ranked by highest offer. Accept the best bid to notify the buyer.
-        </p>
       </div>
 
       {/* Sales Proceeds Summary — only shown when seller has completed trades */}
@@ -517,6 +543,39 @@ export default function MyListingsPage() {
         <div className="rounded-3xl border border-border bg-card p-12 text-center">
           <p className="font-semibold text-foreground">No sell listings yet</p>
           <p className="mt-1 text-sm text-muted-foreground">Go to Marketplace or your Tokens page to list tokens for sale.</p>
+        </div>
+      ) : viewMode === 'table' ? (
+        <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+          <table className="w-full text-sm">
+            <thead className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
+              <tr>
+                <th className="px-4 py-3 text-left">Campaign</th>
+                <th className="px-4 py-3 text-left">Status</th>
+                <th className="px-4 py-3 text-right">Remaining / Total</th>
+                <th className="px-4 py-3 text-right">Price / Token</th>
+                <th className="px-4 py-3 text-left">Mode</th>
+                <th className="px-4 py-3 text-right">Created</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/50">
+              {listings.map((l) => (
+                <tr key={l.id} className="hover:bg-muted/30">
+                  <td className="px-4 py-3 font-semibold text-foreground">{l.campaign?.title || 'Token listing'}</td>
+                  <td className="px-4 py-3">
+                    <span className="rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-semibold uppercase text-foreground">
+                      {l.status}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono text-foreground">{l.quantity_remaining} / {l.quantity}</td>
+                  <td className="px-4 py-3 text-right font-mono text-foreground">{l.price} ETH</td>
+                  <td className="px-4 py-3 capitalize text-muted-foreground">{l.listing_mode || 'manual'}</td>
+                  <td className="px-4 py-3 text-right text-xs text-muted-foreground">
+                    {l.created_at ? new Date(l.created_at).toLocaleDateString() : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       ) : (
         <div className="flex flex-col gap-3">

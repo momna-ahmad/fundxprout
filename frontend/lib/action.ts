@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/utils/supabase/server";
 import { getOwnedCampaignReviews } from "@/lib/owner/campaignActions";
 import { supabaseAdmin } from "@/utils/supabase/admin";
+import { checkKybVerified } from "@/lib/verification";
 
 // Helper: convert a Pinata CID to a public gateway URL
 const cidToUrl = (cid: string | null | undefined) =>
@@ -172,10 +173,10 @@ export async function login(prevState: string | undefined, formData: FormData) {
   console.log("[login] User authenticated:", user.id);
 
   const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("user_id", user.id)
-      .single();
+    .from("profiles")
+    .select("role")
+    .eq("user_id", user.id)
+    .single();
 
   if (profileError?.code === "PGRST116") {
     console.log("[login] No profile found, redirecting to role selection");
@@ -316,6 +317,12 @@ export async function saveCampaignToDb(formData: any) {
   } = await supabase.auth.getUser();
   if (!user) return { error: "Unauthorized" };
 
+  // SECURITY: live KYB re-check (blocks owners whose KYB an admin revoked)
+  {
+    const gate = await checkKybVerified(user.id);
+    if (!gate.ok) return { error: gate.error };
+  }
+
   await ensureUserProfileExists(supabase, user.id);
 
   // Build the row — store both the raw CID and the clickable IPFS gateway URL
@@ -331,8 +338,8 @@ export async function saveCampaignToDb(formData: any) {
     status: "launched",
     valuation: formData.valuation ?? null,
     transaction_hash: formData.txHash,
-    contract_address: formData.contractAddress , 
-    token_contract_address: formData.tokenContractAddress ,
+    contract_address: formData.contractAddress,
+    token_contract_address: formData.tokenContractAddress,
     price_per_token: formData.pricePerToken,
     image_url: formData.imageUrl ?? null,
     // ── IPFS CIDs (raw hash for on-chain verification) ─────────────
@@ -356,13 +363,13 @@ export async function saveCampaignToDb(formData: any) {
 
   const campaignQuery = formData.campaignId
     ? supabase
-        .from("campaigns")
-        .update(row)
-        .eq("id", formData.campaignId)
-        .eq("owner", user.id)
-        .in("status", ["approved", "adjusted"])
-        .select()
-        .single()
+      .from("campaigns")
+      .update(row)
+      .eq("id", formData.campaignId)
+      .eq("owner", user.id)
+      .in("status", ["approved", "adjusted"])
+      .select()
+      .single()
     : supabase.from("campaigns").insert([row]).select().single();
 
   const { data, error } = await campaignQuery;
@@ -397,6 +404,12 @@ export async function saveDraftCampaign(draftData: any) {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { error: "Unauthorized" };
+
+  // SECURITY: live KYB re-check (blocks owners whose KYB an admin revoked)
+  {
+    const gate = await checkKybVerified(user.id);
+    if (!gate.ok) return { error: gate.error };
+  }
 
   await ensureUserProfileExists(supabase, user.id);
 
@@ -512,6 +525,12 @@ export async function submitCampaignForReview(campaignId: string) {
 
   if (!user) return { error: "Unauthorized" };
   if (!campaignId) return { error: "Campaign ID is required" };
+
+  // SECURITY: re-check live KYB status (blocks owners whose KYB an admin revoked)
+  {
+    const gate = await checkKybVerified(user.id);
+    if (!gate.ok) return { error: gate.error };
+  }
 
   const { data: campaign, error: campaignError } = await supabase
     .from("campaigns")
@@ -750,7 +769,7 @@ async function sendSystemNotification(payload: {
         "x-system-key": process.env.SYSTEM_NOTIF_KEY || "fxp-system-secret",
       },
       body: JSON.stringify(payload),
-    }).catch(() => {});
+    }).catch(() => { });
   } catch (err) {
     console.error("[sendSystemNotification] error sending system notification:", err);
   }
@@ -767,6 +786,14 @@ export async function adminVerifyKYC(userId: string) {
     .eq("user_id", userId);
 
   if (error) return { error: error.message };
+
+  // Explicit admin re-approval clears any earlier 'Revoked' marker on the sessions
+  await supabaseAdmin
+    .from("verification_sessions")
+    .update({ admin_override_status: "Approved", admin_override_by: adminUser.id, admin_override_at: new Date().toISOString() })
+    .eq("entity_id", userId)
+    .eq("session_kind", "KYC")
+    .eq("admin_override_status", "Revoked");
 
   await logAdminAction(supabase, adminUser.id, "verify_kyc", "profile", userId, "Admin manually approved KYC");
 
@@ -793,6 +820,17 @@ export async function adminVerifyKYB(businessId: string) {
     .eq("id", businessId);
 
   if (error) return { error: error.message };
+
+  // Explicit admin re-approval clears any earlier 'Revoked' marker on the sessions
+  {
+    const { data: biz } = await supabaseAdmin.from("businesses").select("owner_id").eq("id", businessId).maybeSingle();
+    await supabaseAdmin
+      .from("verification_sessions")
+      .update({ admin_override_status: "Approved", admin_override_by: adminUser.id, admin_override_at: new Date().toISOString() })
+      .in("entity_id", [businessId, biz?.owner_id].filter(Boolean) as string[])
+      .eq("session_kind", "KYB")
+      .eq("admin_override_status", "Revoked");
+  }
 
   await logAdminAction(supabase, adminUser.id, "verify_kyb", "business", businessId, "Admin manually approved KYB");
 
@@ -914,14 +952,44 @@ export async function adminRevokeKYC(userId: string) {
   const adminUser = await checkAdmin(supabase);
   if (!adminUser) return { error: "Unauthorized: Admins only" };
 
-  const { error } = await supabase
+  // Use the service-role client: a user-scoped client can be silently blocked by RLS
+  // (0 rows updated, no error), which would leave the user verified while the admin
+  // believes they were revoked.
+  const { data: updatedRows, error } = await supabaseAdmin
     .from("profiles")
     .update({ identity_verified: false })
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .select("user_id");
 
   if (error) return { error: error.message };
+  if (!updatedRows || updatedRows.length === 0) return { error: "Revoke failed: user profile not found." };
+
+  // Mark every KYC session as Revoked so Didit webhooks / sync-status (which re-read the old
+  // 'Approved' result from Didit) can NOT flip identity_verified back to true.
+  await supabaseAdmin
+    .from("verification_sessions")
+    .update({
+      admin_override_status: "Revoked",
+      admin_override_reason: "Admin revoked KYC status",
+      admin_override_by: adminUser.id,
+      admin_override_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("entity_id", userId)
+    .eq("session_kind", "KYC");
+
   await logAdminAction(supabase, adminUser.id, "revoke_kyc", "profile", userId, "Admin revoked KYC status");
+
+  await sendSystemNotification({
+    userId,
+    type: "kyc_status",
+    title: "Identity Verification Revoked",
+    message: "Your KYC verification was revoked by an administrator. Investing and trading are disabled until you are verified again.",
+    link: "/profile",
+  });
+
   revalidatePath("/admin-dashboard");
+  revalidatePath("/admin-dashboard/kyc-kyb-analytics");
   return { success: true };
 }
 
@@ -930,14 +998,44 @@ export async function adminRevokeKYB(businessId: string) {
   const adminUser = await checkAdmin(supabase);
   if (!adminUser) return { error: "Unauthorized: Admins only" };
 
-  const { error } = await supabase
+  const { data: updatedRows, error } = await supabaseAdmin
     .from("businesses")
     .update({ kyb_verified: false })
-    .eq("id", businessId);
+    .eq("id", businessId)
+    .select("id, owner_id");
 
   if (error) return { error: error.message };
+  if (!updatedRows || updatedRows.length === 0) return { error: "Revoke failed: business not found." };
+  const ownerId = updatedRows[0].owner_id;
+
+  // KYB sessions can be stored against the business id or the owner's user id
+  const entityIds = [businessId, ownerId].filter(Boolean);
+  await supabaseAdmin
+    .from("verification_sessions")
+    .update({
+      admin_override_status: "Revoked",
+      admin_override_reason: "Admin revoked KYB status",
+      admin_override_by: adminUser.id,
+      admin_override_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .in("entity_id", entityIds)
+    .eq("session_kind", "KYB");
+
   await logAdminAction(supabase, adminUser.id, "revoke_kyb", "business", businessId, "Admin revoked KYB status");
+
+  if (ownerId) {
+    await sendSystemNotification({
+      userId: ownerId,
+      type: "kyb_status",
+      title: "Business Verification Revoked",
+      message: "Your KYB verification was revoked by an administrator. Launching campaigns is disabled until you are verified again.",
+      link: "/profile",
+    });
+  }
+
   revalidatePath("/admin-dashboard");
+  revalidatePath("/admin-dashboard/kyc-kyb-analytics");
   return { success: true };
 }
 
@@ -1398,6 +1496,13 @@ export async function adminAuthenticateAction(email: string, secretKey: string, 
 export async function verifyCampaignForLaunch(campaignId: string) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { error: "Unauthorized" };
+
+  // SECURITY: live KYB re-check before the launch screen/flow continues
+  {
+    const gate = await checkKybVerified(user.id);
+    if (!gate.ok) return { error: gate.error };
+  }
 
   const { data: campaign, error } = await supabase
     .from("campaigns")
@@ -1418,6 +1523,12 @@ export async function finalizeCampaignLaunch(formData: any) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { error: "Unauthorized" };
+
+  // SECURITY: live KYB re-check before launch
+  {
+    const gate = await checkKybVerified(user.id);
+    if (!gate.ok) return { error: gate.error };
+  }
 
   // Always updated on launch
   const updateData: Record<string, any> = {
@@ -1440,7 +1551,7 @@ export async function finalizeCampaignLaunch(formData: any) {
   if (formData.imageUrl) updateData.image_url = formData.imageUrl;
   if (formData.deadline) updateData.deadline = formData.deadline;
   if (formData.duration) updateData.duration = formData.duration;
-  
+
   // Document CIDs (if they re-uploaded anything)
   if (formData.pitchDeckCid) {
     updateData.pitch_deck_cid = formData.pitchDeckCid;
