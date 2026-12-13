@@ -30,7 +30,7 @@ export interface CampaignItem {
   valuation?: string | number | null;
   equity_offered?: string | number | null;
   equity_retained?: string | number | null;
-  campaign_review?: any;
+  campaign_review?: { allow_resubmission?: boolean | null } | null;
   funds_withdrawn?: boolean | null;
   // AI risk assessment fields populated on campaign analysis
   risk_score?: number | string | null;
@@ -271,6 +271,9 @@ export default function DashboardOverviewTab({
             const statusStyle = getStatusStyle(campaign.status);
             const isGoalReached = pledged >= goal;
             const statusLower = campaign.status?.toLowerCase() ?? "";
+            const canResubmit =
+              statusLower === "rejected" &&
+              campaign.campaign_review?.allow_resubmission === true;
             const isExpanded = expandedCampaigns.has(String(campaign.id));
             const progressPercent = Math.min(100, goal > 0 ? (pledged / goal) * 100 : 0);
 
@@ -373,6 +376,15 @@ export default function DashboardOverviewTab({
                   </button>
                   {["rejected", "approved", "adjusted"].includes(statusLower) && (
                     <CampaignReviewInfo review={campaign.campaign_review} />
+                  )}
+                  {canResubmit && (
+                    <Link
+                      href={buildDraftEditHref(campaign)}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#a78bfa]/30 bg-[#a78bfa]/10 px-3 py-2 text-xs font-semibold text-[#c4b5fd] transition hover:bg-[#a78bfa]/20 hover:text-white"
+                    >
+                      <Edit2 className="h-3.5 w-3.5" />
+                      Edit &amp; Resubmit
+                    </Link>
                   )}
                 </div>
 

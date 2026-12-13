@@ -8,6 +8,7 @@ export async function adminReviewCampaign(
   adjustedValuation?: string,
   rejectionReason?: string,
   internalNotes?: string,
+  allowResubmission = false,
 ) {
   const supabase = await createClient();
   const adminUser = await checkAdmin(supabase);
@@ -76,6 +77,9 @@ export async function adminReviewCampaign(
 
   if (error) return { error: error.message };
   if (!data) return { error: "Only campaigns awaiting review can be changed." };
+  revalidatePath("/admin-dashboard/audit-log");
+  revalidatePath(`/campaigns/${campaignId}`);
+  revalidatePath("/dashboard");
 
   const action = decision === "approve"
     ? "approved"
@@ -83,7 +87,7 @@ export async function adminReviewCampaign(
       ? "approved_override"
       : "rejected";
 
-  await logAdminAction(
+  const actionLogError = await logAdminAction(
     supabase,
     adminUser.id,
     action,
@@ -102,17 +106,19 @@ export async function adminReviewCampaign(
       admin_id: adminUser.id,
       action: action,
       rejection_reason: decision === "reject" ? rejectionReason?.trim() || null : null,
-      internal_notes: internalNotes?.trim() || null,
+      internal_notes: internalNotes?.trim() || "",
+      allow_resubmission: decision === "reject" && allowResubmission,
       valuation_verified: decision !== "reject" ? update.valuation : null,
     });
 
   if (reviewError) {
     console.error("[adminReviewCampaign] Review audit log error:", reviewError);
+    return { error: `Campaign status was updated, but its review record could not be saved: ${reviewError.message}` };
+  }
+  if (actionLogError) {
+    return { error: `Campaign status was updated and its review was recorded, but the admin action log failed: ${actionLogError}` };
   }
 
-  revalidatePath("/admin-dashboard/audit-log");
-  revalidatePath(`/campaigns/${campaignId}`);
-  revalidatePath("/dashboard");
   return { success: true };
 }
 
@@ -125,15 +131,16 @@ async function checkAdmin(supabase: any) {
 }
 
 async function logAdminAction(supabase: any, adminId: string, action: string, targetType: string, targetId: string, reason?: string) {
-  try {
-    await supabase.from("admin_actions").insert([{
+  const { error } = await supabase.from("admin_actions").insert([{
       admin_id: adminId,
       action,
       target_type: targetType,
       target_id: targetId,
       reason: reason || "Manual admin override",
     }]);
-  } catch (e) {
-    console.error("[logAdminAction] Error logging audit:", e);
+  if (error) {
+    console.error("[logAdminAction] Error logging audit:", error);
+    return error.message;
   }
+  return null;
 }

@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState, useMemo } from "react";
 import { useActionState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { handleLaunchSubmit } from "@/lib/owner/launchCampaign";
-import { saveDraftCampaign } from "@/lib/action";
+import { saveDraftCampaign, submitCampaignForReview } from "@/lib/action";
 import CampaignStatusButton from "@/components/campaign-status-button";
 import CampaignDocUpload from "@/components/campaign-doc-upload";
 import { getMyProfile } from "@/utils/supabase/getProfile";
@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import { updateApprovedCampaign } from "@/lib/owner/campaignActions";
+import { getOwnedCampaignReviews } from "@/lib/owner/campaignActions";
 import { convertUsdToEth } from "@/lib/common";
 
 function getInitialFormState(draftCampaign) {
@@ -144,7 +145,9 @@ export function CreateCampaignForm() {
         return;
       }
 
-      setDraftCampaign(campaign);
+      const [review] = await getOwnedCampaignReviews([campaignId]);
+
+      setDraftCampaign({ ...campaign, campaign_review: review ?? null });
       setCampaignLoading(false);
     }
 
@@ -253,6 +256,9 @@ export function CreateCampaignForm() {
   // ── Determine if campaign fields are locked due to approval status ───────
   const campaignStatusLower = draftCampaign?.status?.toLowerCase() ?? "";
   const isApprovedOrAdjusted = ["approved", "adjusted"].includes(campaignStatusLower);
+  const isResubmittableRejected =
+    campaignStatusLower === "rejected" &&
+    draftCampaign?.campaign_review?.allow_resubmission === true;
 
   const handleDocUploaded = (key, cid) =>
     setDocCids((prev) => ({ ...prev, [key]: cid }));
@@ -282,8 +288,8 @@ export function CreateCampaignForm() {
     }
   };
 
-  const handleSaveDraft = async (e) => {
-    e.preventDefault();
+  const handleSaveDraft = async (e, redirectAfterSave = true) => {
+    e?.preventDefault();
     setDraftSaving(true);
     setDraftMessage("");
 
@@ -350,13 +356,31 @@ export function CreateCampaignForm() {
       }
       }
 
-      router.push("/dashboard");
-      return;
+      if (redirectAfterSave) {
+        router.push("/dashboard");
+      } else {
+        setDraftMessage({ type: "success", text: "Campaign changes saved." });
+      }
+      return true;
     } catch (err) {
       setDraftMessage({ type: "error", text: err.message });
+      return false;
     } finally {
       setDraftSaving(false);
     }
+  };
+
+  const handleResubmit = async () => {
+    const saved = await handleSaveDraft(null, false);
+    if (!saved) return;
+
+    const result = await submitCampaignForReview(String(draftCampaign.id));
+    if (result.error) {
+      setDraftMessage({ type: "error", text: result.error });
+      return;
+    }
+
+    router.push("/dashboard");
   };
 
   const requiredDocsMissing = CAMPAIGN_DOCS.filter(
@@ -418,7 +442,11 @@ export function CreateCampaignForm() {
           <div>
             <div className="flex items-center justify-between">
               <h1 className="text-3xl font-black text-white mb-1">
-                {isApprovedOrAdjusted ? "Review & Launch Campaign" : "Create Your Campaign"}
+                {isApprovedOrAdjusted
+                  ? "Review & Launch Campaign"
+                  : isResubmittableRejected
+                    ? "Edit & Resubmit Campaign"
+                    : "Create Your Campaign"}
               </h1>
               {isApprovedOrAdjusted && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
@@ -430,8 +458,15 @@ export function CreateCampaignForm() {
             <p className="text-gray-400 text-sm mt-1">
               {isApprovedOrAdjusted
                 ? "Your campaign valuation has been verified. Adjusting your target raise will automatically recalculate investor equity."
+                : isResubmittableRejected
+                  ? "Update the requested campaign details and resubmit for admin review."
                 : "All documents are stored on IPFS for transparent, tamper-proof investor access."}
             </p>
+            {isResubmittableRejected && draftCampaign.campaign_review?.rejection_reason && (
+              <p className="mt-3 rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-300">
+                Rejection reason: {draftCampaign.campaign_review.rejection_reason}
+              </p>
+            )}
           </div>
 
           <form action={formAction} className="space-y-6">
@@ -683,6 +718,8 @@ export function CreateCampaignForm() {
                 campaignId={draftCampaign?.id}
                 isComplete={!imageUploading && isCampaignComplete}
                 isPending={isPending}
+                allowResubmission={isResubmittableRejected}
+                onResubmit={handleResubmit}
               />
               <button
                 type="button"
@@ -696,7 +733,7 @@ export function CreateCampaignForm() {
                     Saving Draft…
                   </>
                 ) : (
-                  "Save as Draft"
+                  isResubmittableRejected ? "Save Changes" : "Save as Draft"
                 )}
               </button>
             </div>

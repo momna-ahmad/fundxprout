@@ -453,14 +453,20 @@ export default function DashboardPage() {
                                 >
                                   {statusStyle.label}
                                 </span>
-                                   {["draft", "approved", "adjusted"].includes(campaign.status?.toLowerCase()) && (
+                                   {(
+                                     ["draft", "approved", "adjusted"].includes(campaign.status?.toLowerCase()) ||
+                                     (campaign.status?.toLowerCase() === "rejected" &&
+                                       campaign.campaign_review?.allow_resubmission === true)
+                                   ) && (
                                   <Link
                                     href={buildDraftEditHref(campaign)}
                                     className="text-yellow-400 hover:text-yellow-300 text-xs font-medium transition-colors"
                                   >
                                     {["approved", "adjusted"].includes(campaign.status?.toLowerCase() ?? "")
                                       ? "Launch"
-                                      : "Edit"}
+                                      : campaign.status?.toLowerCase() === "rejected"
+                                        ? "Edit & Resubmit"
+                                        : "Edit"}
                                   </Link>
                                 )}
                               </div>

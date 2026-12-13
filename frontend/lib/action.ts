@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/utils/supabase/server";
+import { getOwnedCampaignReviews } from "@/lib/owner/campaignActions";
 import { supabaseAdmin } from "@/utils/supabase/admin";
 import { checkKybVerified } from "@/lib/verification";
 
@@ -172,10 +173,10 @@ export async function login(prevState: string | undefined, formData: FormData) {
   console.log("[login] User authenticated:", user.id);
 
   const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("user_id", user.id)
-      .single();
+    .from("profiles")
+    .select("role")
+    .eq("user_id", user.id)
+    .single();
 
   if (profileError?.code === "PGRST116") {
     console.log("[login] No profile found, redirecting to role selection");
@@ -337,8 +338,8 @@ export async function saveCampaignToDb(formData: any) {
     status: "launched",
     valuation: formData.valuation ?? null,
     transaction_hash: formData.txHash,
-    contract_address: formData.contractAddress , 
-    token_contract_address: formData.tokenContractAddress ,
+    contract_address: formData.contractAddress,
+    token_contract_address: formData.tokenContractAddress,
     price_per_token: formData.pricePerToken,
     image_url: formData.imageUrl ?? null,
     // ── IPFS CIDs (raw hash for on-chain verification) ─────────────
@@ -362,13 +363,13 @@ export async function saveCampaignToDb(formData: any) {
 
   const campaignQuery = formData.campaignId
     ? supabase
-        .from("campaigns")
-        .update(row)
-        .eq("id", formData.campaignId)
-        .eq("owner", user.id)
-        .in("status", ["approved", "adjusted"])
-        .select()
-        .single()
+      .from("campaigns")
+      .update(row)
+      .eq("id", formData.campaignId)
+      .eq("owner", user.id)
+      .in("status", ["approved", "adjusted"])
+      .select()
+      .single()
     : supabase.from("campaigns").insert([row]).select().single();
 
   const { data, error } = await campaignQuery;
@@ -412,7 +413,7 @@ export async function saveDraftCampaign(draftData: any) {
 
   await ensureUserProfileExists(supabase, user.id);
 
-  // Build the row for draft campaign
+  // Keep the existing rejected status until the resubmission is submitted.
   const row = {
     title: draftData.title,
     description: draftData.description,
@@ -425,7 +426,6 @@ export async function saveDraftCampaign(draftData: any) {
     token_symbol: draftData.tokenSymbol?.trim() || null,
     price_per_token: draftData.pricePerToken || null,
     valuation: draftData.valuation || null,
-    status: "draft",
     pitch_deck_cid: draftData.pitchDeckCid ?? null,
     business_plan_cid: draftData.businessPlanCid ?? null,
     financials_cid: draftData.financialsCid ?? null,
@@ -436,26 +436,50 @@ export async function saveDraftCampaign(draftData: any) {
     financials_url: cidToUrl(draftData.financialsCid),
     use_of_funds_url: cidToUrl(draftData.useOfFundsCid),
     product_demo_url: cidToUrl(draftData.productDemoCid),
+    updated_at: new Date().toISOString(),
   };
 
   // When editing an existing draft, update that row instead of inserting a new one
   if (draftData.campaignId) {
+    const { data: existing, error: existingError } = await supabase
+      .from("campaigns")
+      .select("status")
+      .eq("id", draftData.campaignId)
+      .eq("owner", user.id)
+      .maybeSingle();
+
+    if (existingError) return { error: existingError.message };
+    if (!existing) return { error: "Campaign not found or you lack permission to modify it." };
+
+    const status = existing.status?.toLowerCase();
+    if (status === "rejected") {
+      const [review] = await getOwnedCampaignReviews([draftData.campaignId]);
+      if (review?.allow_resubmission !== true) {
+        return { error: "This rejected campaign is not eligible for resubmission." };
+      }
+    } else if (status !== "draft") {
+      return { error: "Only draft campaigns or rejected campaigns approved for resubmission can be edited." };
+    }
+
     console.log(
       "[saveDraftCampaign] Updating draft row:",
       JSON.stringify(row, null, 2),
     );
 
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("campaigns")
-      .update(row)
+      .update(status === "draft" ? { ...row, status: "draft" } : row)
       .eq("id", draftData.campaignId)
       .eq("owner", user.id)
-      .eq("status", "draft");
+      .eq("status", status)
+      .select("id")
+      .maybeSingle();
 
     if (error) {
       console.error("[saveDraftCampaign] Supabase update error:", error.message);
       return { error: error.message };
     }
+    if (!data) return { error: "Campaign changed before it could be saved. Refresh and try again." };
 
     console.log("[saveDraftCampaign] Updated draft campaign id:", draftData.campaignId);
     return { success: true, campaignId: draftData.campaignId };
@@ -468,7 +492,7 @@ export async function saveDraftCampaign(draftData: any) {
 
   const { data, error } = await supabase
     .from("campaigns")
-    .insert([row])
+    .insert([{ ...row, status: "draft" }])
     .select()
     .single();
 
@@ -508,17 +532,37 @@ export async function submitCampaignForReview(campaignId: string) {
     if (!gate.ok) return { error: gate.error };
   }
 
+  const { data: campaign, error: campaignError } = await supabase
+    .from("campaigns")
+    .select("status")
+    .eq("id", campaignId)
+    .eq("owner", user.id)
+    .maybeSingle();
+
+  if (campaignError) return { error: campaignError.message };
+  if (!campaign) return { error: "Campaign not found or you lack permission to submit it." };
+
+  const status = campaign.status?.toLowerCase();
+  if (status === "rejected") {
+    const [review] = await getOwnedCampaignReviews([campaignId]);
+    if (review?.allow_resubmission !== true) {
+      return { error: "This rejected campaign is not eligible for resubmission." };
+    }
+  } else if (status !== "draft") {
+    return { error: "Only draft campaigns or rejected campaigns approved for resubmission can be submitted." };
+  }
+
   const { data, error } = await supabase
     .from("campaigns")
     .update({ status: "in_review" })
     .eq("id", campaignId)
     .eq("owner", user.id)
-    .eq("status", "draft")
+    .eq("status", status)
     .select("id")
     .maybeSingle();
 
   if (error) return { error: error.message };
-  if (!data) return { error: "Only an owned draft campaign can be submitted for review." };
+  if (!data) return { error: "Campaign changed before it could be submitted. Refresh and try again." };
 
   if (campaignId) {
     const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
@@ -725,7 +769,7 @@ async function sendSystemNotification(payload: {
         "x-system-key": process.env.SYSTEM_NOTIF_KEY || "fxp-system-secret",
       },
       body: JSON.stringify(payload),
-    }).catch(() => {});
+    }).catch(() => { });
   } catch (err) {
     console.error("[sendSystemNotification] error sending system notification:", err);
   }
@@ -849,7 +893,11 @@ export async function adminApproveCampaign(campaignId: number) {
   return { success: true };
 }
 
-export async function adminRejectCampaign(campaignId: number, reason: string) {
+export async function adminRejectCampaign(
+  campaignId: number,
+  reason: string,
+  allowResubmission = false,
+) {
   const supabase = await createClient();
   const adminUser = await checkAdmin(supabase);
   if (!adminUser) return { error: "Unauthorized: Admins only" };
@@ -869,6 +917,19 @@ export async function adminRejectCampaign(campaignId: number, reason: string) {
   if (error) return { error: error.message };
 
   await logAdminAction(supabase, adminUser.id, "reject_campaign", "campaign", String(campaignId), reason || "Admin rejected campaign");
+
+  const { error: reviewError } = await supabase.from("campaign_reviews").insert({
+    campaign_id: campaignId,
+    admin_id: adminUser.id,
+    action: "rejected",
+    rejection_reason: reason || "Admin rejected campaign",
+    internal_notes: "",
+    allow_resubmission: allowResubmission,
+  });
+  if (reviewError) {
+    console.error("[adminRejectCampaign] Review audit log error:", reviewError);
+    return { error: `Campaign was rejected, but its review record could not be saved: ${reviewError.message}` };
+  }
 
   if (campaign?.owner) {
     await sendSystemNotification({
@@ -1490,7 +1551,7 @@ export async function finalizeCampaignLaunch(formData: any) {
   if (formData.imageUrl) updateData.image_url = formData.imageUrl;
   if (formData.deadline) updateData.deadline = formData.deadline;
   if (formData.duration) updateData.duration = formData.duration;
-  
+
   // Document CIDs (if they re-uploaded anything)
   if (formData.pitchDeckCid) {
     updateData.pitch_deck_cid = formData.pitchDeckCid;
