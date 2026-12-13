@@ -14,10 +14,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { order_id, tx_hash, amount_bought } = await req.json();
+    const { order_id, tx_hash, amount_bought, skipOrderUpdate } = await req.json();
 
-    // 1. Fetch the original sell order
-    const { data: order, error: orderError } = await supabase
+    // 1. Fetch the original sell order using service-role client (bypasses RLS)
+    const { data: order, error: orderError } = await supabaseAdminClient
       .from('token_orders')
       .select('*')
       .eq('id', order_id)
@@ -27,38 +27,45 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
 
-    // 2. Calculate remaining & filled quantities
-    const newRemaining = Number(order.quantity_remaining) - Number(amount_bought);
-    const newFilled = Number(order.quantity_filled || 0) + Number(amount_bought);
-    const isCompleted = newRemaining <= 0;
+    // 2-3. Update the listing in token_orders only if not already handled by completeBid
+    if (!skipOrderUpdate) {
+      const newRemaining = Number(order.quantity_remaining) - Number(amount_bought);
+      const newFilled = Number(order.quantity_filled || 0) + Number(amount_bought);
+      const isCompleted = newRemaining <= 0;
 
-    // 3. Update the listing in token_orders
-    await supabase
-      .from('token_orders')
-      .update({
-        quantity_remaining: Math.max(0, newRemaining),
-        quantity_filled: newFilled,
-        status: isCompleted ? 'filled' : 'partially_filled',
-      })
-      .eq('id', order_id);
+      await supabaseAdminClient
+        .from('token_orders')
+        .update({
+          quantity_remaining: Math.max(0, newRemaining),
+          quantity_filled: newFilled,
+          status: isCompleted ? 'filled' : 'partially_filled',
+        })
+        .eq('id', order_id);
+    }
 
-    // 4. Deduct tokens from Seller in `tokens` table
-    const { data: sellerToken } = await supabaseAdminClient
+    // 4. Deduct tokens from Seller in `tokens` table (supports multiple token rows per campaign)
+    const { data: sellerTokens } = await supabaseAdminClient
       .from('tokens')
       .select('id, amount')
       .eq('user_id', order.investor_id)
       .eq('campaign_id', order.campaign_id)
-      .single();
+      .gt('amount', 0)
+      .order('id', { ascending: true });
 
-    if (sellerToken) {
+    let remainingToDeduct = Number(amount_bought);
+    for (const row of sellerTokens ?? []) {
+      if (remainingToDeduct <= 0) break;
+      const rowAmount = Number(row.amount || 0);
+      const deduct = Math.min(rowAmount, remainingToDeduct);
       await supabaseAdminClient
         .from('tokens')
-        .update({ amount: Math.max(0, Number(sellerToken.amount) - Number(amount_bought)) })
-        .eq('id', sellerToken.id);
+        .update({ amount: Math.max(0, rowAmount - deduct) })
+        .eq('id', row.id);
+      remainingToDeduct -= deduct;
     }
 
-    // 5. Credit tokens to Buyer in `tokens` table
-    const { data: buyerToken } = await supabase
+    // 5. Credit tokens to Buyer in `tokens` table using service-role client (bypasses RLS)
+    const { data: buyerToken } = await supabaseAdminClient
       .from('tokens')
       .select('id, amount')
       .eq('user_id', user.id)
@@ -67,13 +74,13 @@ export async function POST(req: Request) {
 
     if (buyerToken) {
       // Buyer already has an entry for this campaign: update balance
-      await supabase
+      await supabaseAdminClient
         .from('tokens')
         .update({ amount: Number(buyerToken.amount) + Number(amount_bought) })
         .eq('id', buyerToken.id);
     } else {
       // First time holding this token: insert new row
-      await supabase
+      await supabaseAdminClient
         .from('tokens')
         .insert({
           user_id: user.id,
@@ -108,22 +115,24 @@ export async function POST(req: Request) {
       },
     ]);
 
-    // Keep the shared trade feed used by portfolio price and 24-hour analytics.
-    const { error: tradeHistoryError } = await supabaseAdminClient
-      .from('token_trades')
-      .insert({
-        campaign_id: order.campaign_id,
-        price: order.price,
-        executed_at: new Date().toISOString(),
-        buyer_id: user.id,
-        settlement_status: 'completed',
-        quantity: amount_bought,
-        seller_id: order.investor_id,
-        fee_amount: 0, // adjust according
-      });
+    // Keep the shared trade feed used by portfolio price and 24-hour analytics (skip if completeBid already inserted it).
+    if (!skipOrderUpdate) {
+      const { error: tradeHistoryError } = await supabaseAdminClient
+        .from('token_trades')
+        .insert({
+          campaign_id: order.campaign_id,
+          price: order.price,
+          executed_at: new Date().toISOString(),
+          buyer_id: user.id,
+          settlement_status: 'settled',
+          quantity: amount_bought,
+          seller_id: order.investor_id,
+          fee_amount: 0, // adjust according
+        });
 
-    if (tradeHistoryError) {
-      console.error('[settleTrade] Failed to record token trade history:', tradeHistoryError);
+      if (tradeHistoryError) {
+        console.error('[settleTrade] Failed to record token trade history:', tradeHistoryError);
+      }
     }
 
     return NextResponse.json({ success: true, tx_hash });

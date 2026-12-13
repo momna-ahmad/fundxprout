@@ -4,8 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { ethers } from 'ethers';
 import {
   Gavel, Clock, CheckCircle2, XCircle, AlertTriangle,
-  Loader2, ChevronRight, RotateCcw, ExternalLink,
-  ArrowUpCircle, Handshake, Sparkles,
+  Loader2, ChevronRight, ChevronDown, RotateCcw, ExternalLink,
+  ArrowUpCircle, Handshake, Sparkles, LayoutGrid, Table2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -126,6 +126,17 @@ export default function MyBidsPage() {
   // shafqaat implemented — modals state for cost breakdown and offer increase
   const [costModalBid, setCostModalBid] = useState<TokenBid | null>(null);
   const [modifyModalBid, setModifyModalBid] = useState<TokenBid | null>(null);
+  const [expandedBidIds, setExpandedBidIds] = useState<Set<string>>(new Set());
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('table');
+
+  function toggleBidDetails(bidId: string) {
+    setExpandedBidIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(bidId)) next.delete(bidId);
+      else next.add(bidId);
+      return next;
+    });
+  }
   const [walletBalanceEth, setWalletBalanceEth] = useState<string | null>(null);
 
   useEffect(() => {
@@ -290,27 +301,26 @@ export default function MyBidsPage() {
         );
       }
 
-      // log transaction and settle token amount for seller and buyer
-      //call settle trade marketplace api 
-      await fetch('/api/marketplace/settleTrade', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          user,
-          order_id: bid.listing_id,
-          amount_bought: quantity,
-          tx_hash: tx.hash,
-        }),
-      });
-
       toast.loading('Waiting for on-chain & off-chain confirmation…', { id: toastId });
       const receipt = await tx.wait();
 
       if (receipt.status === 1) {
         toast.loading('Syncing database…', { id: toastId });
+        // 1. Mark bid completed, decrement listing quantity_remaining, and record token_trades
         await completeBid(bid.id, tx.hash, receipt.blockNumber);
+        // 2. Sync seller/buyer token balances & transaction history (skipOrderUpdate avoids double-deducting quantity_remaining)
+        await fetch('/api/marketplace/settleTrade', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            order_id: bid.listing_id,
+            amount_bought: quantity,
+            tx_hash: tx.hash,
+            skipOrderUpdate: true,
+          }),
+        });
         setBids((prev) => prev.map((b) => b.id === bid.id ? { ...b, status: 'completed', tx_hash: tx.hash } : b));
         toast.success(
           <span className="flex items-center gap-2">
@@ -370,15 +380,33 @@ export default function MyBidsPage() {
       {/* Header */}
       <div className="space-y-3">
         <div className="text-xs uppercase tracking-[0.18em] text-muted-foreground font-semibold">Secondary Marketplace</div>
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3">
           <h1 className="text-3xl font-bold text-foreground">My Bids</h1>
-          <button
-            onClick={loadBids}
-            className="flex items-center gap-1.5 rounded-2xl border border-border px-3 py-2 text-sm text-muted-foreground transition hover:border-ring hover:text-foreground"
-          >
-            <RotateCcw size={13} />
-            Refresh
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-xl border border-border bg-card p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${viewMode === 'cards' ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+              >
+                <LayoutGrid size={13} /> Cards
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${viewMode === 'table' ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+              >
+                <Table2 size={13} /> Table
+              </button>
+            </div>
+            <button
+              onClick={loadBids}
+              className="flex items-center gap-1.5 rounded-2xl border border-border px-3 py-2 text-sm text-muted-foreground transition hover:border-ring hover:text-foreground"
+            >
+              <RotateCcw size={13} />
+              Refresh
+            </button>
+          </div>
         </div>
         <p className="text-sm text-muted-foreground max-w-xl">
           Track all bids you have placed on token listings. When a seller accepts your bid, you will see a <strong className="text-foreground">Confirm Purchase</strong> button here.
@@ -399,6 +427,48 @@ export default function MyBidsPage() {
           <Gavel size={36} className="mx-auto mb-3 text-muted-foreground" />
           <p className="font-semibold text-foreground">No bids yet</p>
           <p className="mt-1 text-sm text-muted-foreground">Go to the Marketplace and click "Place Bid" on any listing to get started.</p>
+        </div>
+      ) : viewMode === 'table' ? (
+        <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+          <table className="w-full text-sm">
+            <thead className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
+              <tr>
+                <th className="px-4 py-3 text-left">Campaign</th>
+                <th className="px-4 py-3 text-left">Status</th>
+                <th className="px-4 py-3 text-right">Qty</th>
+                <th className="px-4 py-3 text-right">Price / Token</th>
+                <th className="px-4 py-3 text-right">Total</th>
+                <th className="px-4 py-3 text-right">Date</th>
+                <th className="px-4 py-3 text-right">Tx</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/50">
+              {bids.map((b) => {
+                const effPrice = b.counter_price_per_token && ['counter_accepted', 'completed'].includes(b.status)
+                  ? Number(b.counter_price_per_token)
+                  : Number(b.bid_price_per_token);
+                return (
+                  <tr key={b.id} className="hover:bg-muted/30">
+                    <td className="px-4 py-3 font-semibold text-foreground">{b.token_orders?.campaigns?.title || 'Token listing'}</td>
+                    <td className="px-4 py-3"><StatusBadge status={b.status} /></td>
+                    <td className="px-4 py-3 text-right font-mono text-foreground">{b.quantity}</td>
+                    <td className="px-4 py-3 text-right font-mono text-foreground">{effPrice} ETH</td>
+                    <td className="px-4 py-3 text-right font-mono text-foreground">{(effPrice * Number(b.quantity)).toFixed(6)} ETH</td>
+                    <td className="px-4 py-3 text-right text-xs text-muted-foreground">
+                      {b.created_at ? new Date(b.created_at).toLocaleDateString() : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {b.tx_hash ? (
+                        <a href={`https://sepolia.etherscan.io/tx/${b.tx_hash}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-ring hover:underline">
+                          Tx <ExternalLink size={11} />
+                        </a>
+                      ) : '—'}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       ) : (
         <div className="flex flex-col gap-6">
@@ -593,27 +663,73 @@ export default function MyBidsPage() {
               <div className="flex flex-col gap-2">
                 {historicBids.map((bid) => {
                   const campaign = bid.token_orders?.campaigns;
+                  const isExpanded = expandedBidIds.has(bid.id);
+                  const effectivePrice =
+                    bid.status === 'counter_accepted' || (bid.counter_price_per_token && bid.status === 'completed')
+                      ? Number(bid.counter_price_per_token)
+                      : Number(bid.bid_price_per_token);
+                  const totalPaid = effectivePrice * Number(bid.quantity);
                   return (
-                    <div key={bid.id} className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-card/60 px-4 py-3">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-foreground">
-                          {campaign?.title || 'Token listing'}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {bid.quantity} tokens @ {bid.bid_price_per_token} ETH/token
-                          {bid.tx_hash && (
-                            <a
-                              href={`https://sepolia.etherscan.io/tx/${bid.tx_hash}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="ml-2 inline-flex items-center gap-0.5 text-ring hover:underline"
-                            >
-                              Tx <ExternalLink size={10} />
-                            </a>
-                          )}
-                        </p>
+                    <div key={bid.id} className="rounded-2xl border border-border bg-card/60 overflow-hidden">
+                      <div className="flex items-center justify-between gap-4 px-4 py-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-foreground">
+                            {campaign?.title || 'Token listing'}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {bid.quantity} tokens @ {effectivePrice} ETH/token
+                            {bid.tx_hash && (
+                              <a
+                                href={`https://sepolia.etherscan.io/tx/${bid.tx_hash}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="ml-2 inline-flex items-center gap-0.5 text-ring hover:underline"
+                              >
+                                Tx <ExternalLink size={10} />
+                              </a>
+                            )}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <StatusBadge status={bid.status} />
+                          <button
+                            type="button"
+                            onClick={() => toggleBidDetails(bid.id)}
+                            aria-expanded={isExpanded}
+                            aria-label="Toggle bid details"
+                            className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                          >
+                            <ChevronDown size={15} className={`transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`} />
+                          </button>
+                        </div>
                       </div>
-                      <StatusBadge status={bid.status} />
+
+                      {isExpanded && (
+                        <div className="grid grid-cols-2 gap-3 border-t border-border/60 bg-background/40 px-4 py-3 text-xs sm:grid-cols-4">
+                          <div>
+                            <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">Total Value</span>
+                            <span className="font-semibold text-foreground">{totalPaid.toFixed(6)} ETH</span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">Listing Mode</span>
+                            <span className="font-semibold capitalize text-foreground">{bid.token_orders?.listing_mode || 'manual'}</span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">Date</span>
+                            <span className="font-semibold text-foreground">
+                              {bid.updated_at ? new Date(bid.updated_at).toLocaleString() : new Date(bid.created_at).toLocaleString()}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">Seller Wallet</span>
+                            <span className="font-mono font-semibold text-foreground">
+                              {bid.token_orders?.seller_wallet_address
+                                ? `${bid.token_orders.seller_wallet_address.slice(0, 6)}…${bid.token_orders.seller_wallet_address.slice(-4)}`
+                                : '—'}
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}

@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Search, Gavel, Tag, Zap, ChevronDown } from 'lucide-react';
+import { Search, Gavel, Tag, Zap, ChevronDown, BarChart2, AlertTriangle } from 'lucide-react';
 import PlaceBidModal from '@/components/Marketplace/PlaceBidModal';
 // Exchange-style analytics: gainers/losers, live price chart, ticker table, volume
 import MarketOverview from '@/components/Marketplace/MarketOverview';
@@ -71,6 +71,20 @@ function ListingCard({
               <Tag size={11} /> For Sale
             </span>
           </div>
+          {/* Wallet-not-linked warning icon (bottom-right of image, never shifts card layout) */}
+          {!order.seller_wallet_address && (
+            <div
+              className="group/warn absolute bottom-3 right-3"
+              title="Seller must link their wallet before this order can be traded."
+            >
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-amber-400/50 bg-black/70 text-amber-400 backdrop-blur">
+                <AlertTriangle size={14} />
+              </span>
+              <span className="pointer-events-none absolute bottom-9 right-0 z-20 hidden w-52 rounded-lg border border-amber-400/30 bg-[#0d1117] px-2.5 py-1.5 text-[11px] font-medium text-amber-300 shadow-xl group-hover/warn:block">
+                Seller must link their wallet before this order can be traded.
+              </span>
+            </div>
+          )}
         </div>
 
         {/* ── Body ── */}
@@ -86,12 +100,6 @@ function ListingCard({
           <h2 className="mt-3 line-clamp-2 min-h-[3.5rem] text-lg font-semibold leading-snug text-foreground">
             {order.campaign?.title || 'Token listing'}
           </h2>
-
-          {!order.seller_wallet_address && (
-            <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
-              Seller must link their wallet before this order can be traded.
-            </p>
-          )}
 
           {/* Stats box */}
           <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-border bg-background/60 p-3">
@@ -127,9 +135,11 @@ function ListingCard({
             </button>
             <Link
               href={`/investor-dashboard/marketplace/${order.campaign_id}`}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-semibold text-muted-foreground transition hover:border-ring hover:text-foreground"
+              title="View Order Book & Financials"
+              aria-label="View Order Book & Financials"
+              className="inline-flex items-center justify-center rounded-xl border border-border bg-card px-3 py-2.5 text-muted-foreground transition hover:border-ring hover:text-foreground"
             >
-              Market <ArrowRight size={14} />
+              <BarChart2 size={16} />
             </Link>
           </div>
         </div>
@@ -230,9 +240,6 @@ export default function InvestorMarketplacePage() {
       <div className="space-y-2">
         <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Investor Marketplace</div>
         <h1 className="text-3xl font-bold text-foreground">Tokens for sale</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          Browse active sell orders. Place a bid with your own offer to win tokens via automated auction or seller review.
-        </p>
       </div>
 
       {/* Toolbar: search · category chips · count · sort */}
