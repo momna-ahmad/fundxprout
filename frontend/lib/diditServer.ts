@@ -409,7 +409,7 @@ export async function syncDiditStatus(userId: string) {
         // Fetch & enrich full fields (name, dob, nationality, etc.)
         const enrichment = await fetchAndStoreDiditDecision(kycSession.didit_session_id);
 
-        if (isApproved) {
+        if (isApproved && kycSession.admin_override_status !== 'Revoked') {
           // Keep user's manually entered name & country in profiles.
           // Vendor-extracted document data (e.g. sandbox simulated data) is preserved in verification_sessions.
           await supabaseAdmin.from('profiles').update({ identity_verified: true }).eq('user_id', userId);
@@ -505,7 +505,7 @@ export async function syncDiditStatus(userId: string) {
 
         const enrichment = await fetchAndStoreDiditDecision(kybSession.didit_session_id);
 
-        if (isApproved) {
+        if (isApproved && kybSession.admin_override_status !== 'Revoked') {
           // Keep user's manually entered business name in businesses table.
           // Extracted company data is safely stored in verification_sessions.
           const bizUpdates: Record<string, any> = { kyb_verified: true };

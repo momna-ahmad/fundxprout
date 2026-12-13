@@ -9,6 +9,9 @@ import CampaignReviewInfo from "@/components/campaign-review-info";
 import { logTransaction } from "@/utils/investmentUtils";
 import { createClient } from "@/utils/supabase/client";
 import { calcDaysLeft } from "@/components/campaign-card";
+// Risk assessment components: RiskBadge shows a compact tier pill; RiskAssessmentPanel shows full AI breakdown & auto-triggers analysis if pending
+import RiskBadge from "@/components/RiskBadge";
+import RiskAssessmentPanel from "@/components/RiskAssessmentPanel";
 
 export interface CampaignItem {
   id: string | number;
@@ -29,6 +32,9 @@ export interface CampaignItem {
   equity_retained?: string | number | null;
   campaign_review?: any;
   funds_withdrawn?: boolean | null;
+  // AI risk assessment fields populated on campaign analysis
+  risk_score?: number | string | null;
+  ai_reasons?: string | null;
 }
 
 interface DashboardOverviewTabProps {
@@ -355,11 +361,13 @@ export default function DashboardOverviewTab({
                       <span className="mt-1 block text-xs text-slate-200">{campaign.category || "Uncategorized"}</span>
                     </span>
                     <span className="flex shrink-0 items-center gap-3">
-                    <span
-                      className={`rounded-full border border-white/5 px-2.5 py-1 text-[11px] font-semibold ${statusStyle.bg} ${statusStyle.text}`}
-                    >
-                      {statusStyle.label}
-                    </span>
+                      {/* Compact AI risk tier badge (shows "Pending Analysis" until risk_score is computed) */}
+                      <RiskBadge score={campaign.risk_score} />
+                      <span
+                        className={`rounded-full border border-white/5 px-2.5 py-1 text-[11px] font-semibold ${statusStyle.bg} ${statusStyle.text}`}
+                      >
+                        {statusStyle.label}
+                      </span>
                       <ChevronDown className={`h-4 w-4 text-gray-500 transition-transform duration-200 ${isExpanded ? "rotate-180 text-gray-300" : ""}`} />
                     </span>
                   </button>
@@ -400,6 +408,11 @@ export default function DashboardOverviewTab({
                           <p className={`break-words text-xs font-semibold ${item.accent ? "text-[#c4b5fd]" : "text-gray-200"}`}>{item.value}</p>
                         </div>
                       ))}
+                    </div>
+
+                    {/* Full AI Risk Assessment panel: displays score gauge, breakdown, and auto-triggers /analyze if risk_score is not yet set */}
+                    <div className="mt-4">
+                      <RiskAssessmentPanel campaign={campaign} />
                     </div>
 
                 <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-white/[0.07] pt-4">

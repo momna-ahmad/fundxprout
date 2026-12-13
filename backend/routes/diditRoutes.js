@@ -3,6 +3,19 @@ const crypto = require('crypto');
 const { supabaseAdmin } = require('../config/supabaseAdmin');
 const router = express.Router();
 
+// SECURITY: true when an admin has revoked this Didit session (admin_override_status = 'Revoked').
+// Revoked sessions must never flip identity_verified / kyb_verified back to true on their own;
+// the user must complete a NEW verification or an admin must explicitly re-approve.
+async function isSessionRevoked(didit_session_id) {
+  if (!didit_session_id) return false;
+  const { data } = await supabaseAdmin
+    .from('verification_sessions')
+    .select('admin_override_status')
+    .eq('didit_session_id', didit_session_id)
+    .maybeSingle();
+  return data?.admin_override_status === 'Revoked';
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Helper: Webhook signature verification
 // ─────────────────────────────────────────────────────────────────────────────
@@ -330,7 +343,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
 
     const { createNotification } = require('../services/notificationService');
 
-    if (isApproved && entityId) {
+    if (isApproved && entityId && !(await isSessionRevoked(session_id))) {
       // shafqaat implemented — Only set verified for genuine Approved status
       if (sessionKind === 'KYC') {
         const { data: currProfile } = await supabaseAdmin.from('profiles').select('identity_verified').eq('user_id', entityId).maybeSingle();
@@ -594,7 +607,8 @@ router.post('/sync-status', async (req, res) => {
             .update({ status: diditData.status || kycSession.status, decision: textDecision, updated_at: new Date().toISOString() })
             .eq('didit_session_id', kycSession.didit_session_id);
 
-          if (isApproved) {
+          // SECURITY: an admin-revoked session must never silently re-verify the user
+          if (isApproved && kycSession.admin_override_status !== 'Revoked') {
             await supabaseAdmin.from('profiles').update({ identity_verified: true }).eq('user_id', userId);
             await fetchAndStoreDiditDecision(kycSession.didit_session_id);
             updated = true;
@@ -651,7 +665,8 @@ router.post('/sync-status', async (req, res) => {
 
           const enrichment = await fetchAndStoreDiditDecision(kybSession.didit_session_id);
 
-          if (isApproved) {
+          // SECURITY: an admin-revoked session must never silently re-verify the business
+          if (isApproved && kybSession.admin_override_status !== 'Revoked') {
             const bizUpdates = { kyb_verified: true };
             if (enrichment?.registration_number) bizUpdates.registration_number = enrichment.registration_number;
 

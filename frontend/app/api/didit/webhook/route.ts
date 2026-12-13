@@ -122,7 +122,8 @@ export async function POST(request: NextRequest) {
 
     // Update profiles and send notifications
     if (entityId && entityId !== '00000000-0000-0000-0000-000000000000') {
-      if (isApproved) {
+      // SECURITY: never re-verify from a session an admin has revoked
+      if (isApproved && dbSession?.admin_override_status !== 'Revoked') {
         if (sessionKind === 'KYC') {
           await supabaseAdmin.from('profiles').update({ identity_verified: true }).eq('user_id', entityId);
           await createNotification(

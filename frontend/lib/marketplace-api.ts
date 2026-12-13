@@ -45,6 +45,7 @@ export type MarketplaceSellOrder = {
     id: string;
     title: string | null;
     category: string | null;
+    image_url?: string | null; // campaign cover image, shown on the marketplace card header
     token_contract_address: string | null;
     secondary_trading_enabled: boolean;
   } | null;

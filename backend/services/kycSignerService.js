@@ -35,7 +35,7 @@ async function ensureVerifiedProfile(walletAddress, roleName) {
   // No auto-creation, no fallback upsert.
   const { data: profile, error } = await supabaseAdmin
     .from('profiles')
-    .select('user_id, identity_verified, trading_restricted')
+    .select('user_id, identity_verified, trading_restricted, role')
     .ilike('wallet_address', cleanAddr)
     .maybeSingle();
 
@@ -60,6 +60,17 @@ async function ensureVerifiedProfile(walletAddress, roleName) {
 
   if (profile.trading_restricted) {
     throw new Error(`${roleName} account is restricted from trading. Please contact support.`);
+  }
+
+  // Business accounts must ALSO hold an active KYB (an admin may have revoked it)
+  if (profile.role === 'business') {
+    const { data: biz } = await supabaseAdmin
+      .from('businesses')
+      .select('kyb_verified')
+      .eq('owner_id', profile.user_id);
+    if (!biz?.some((b) => b.kyb_verified === true)) {
+      throw new Error(`${roleName} business verification (KYB) is not active. Please complete KYB before trading.`);
+    }
   }
 
   return profile;
